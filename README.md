@@ -134,6 +134,22 @@ Options: `-n` / `--dry-run` (no writes), `-v` / `--verbose` (show diffs).
   wiki_sync forbidden --remove "MediaWiki:Common.css"
   ```
 
+### Discover local pages
+
+If you create new `.mediawiki` or `.css` files under the wiki directory (e.g. `wiki/DYK fact/My new fact.mediawiki`), run **discover** to add them to `target_pages` so they are included in sync:
+
+```bash
+wiki_sync discover
+```
+
+Use `-n` / `--dry-run` to only list what would be added:
+
+```bash
+wiki_sync discover -n
+```
+
+Path-to-title rules match the rest of the tool: e.g. `wiki/DYK fact/Foo.mediawiki` → `DYK fact/Foo`, `wiki/Template/Bar.mediawiki` → `Template:Bar`.
+
 ---
 
 ## Project layout

@@ -139,6 +139,27 @@ def cmd_forbidden_remove(title: str) -> None:
     print(f"Removed from push_forbidden: {title}")
 
 
+def cmd_discover(dry_run: bool = False) -> None:
+    """Scan the local wiki directory for .mediawiki and .css files; add any new pages to target_pages."""
+    data = load_config()
+    current = set(data["target_pages"])
+    found = discover_local_pages()
+    to_add = [t for t in found if t not in current]
+    if not to_add:
+        print("No new local pages to add. All discovered pages are already in target_pages.")
+        return
+    if dry_run:
+        print(f"[dry run] Would add {len(to_add)} page(s) to target_pages:")
+        for t in to_add:
+            print(f"  {t}")
+        return
+    data["target_pages"] = list(data["target_pages"]) + sorted(to_add)
+    save_config(data)
+    print(f"Added {len(to_add)} page(s) to target_pages:")
+    for t in sorted(to_add):
+        print(f"  {t}")
+
+
 # --- Sync helpers ---
 
 
@@ -155,6 +176,53 @@ def title_to_local_path(title: str) -> str:
     if title.endswith(".css"):
         return os.path.join(ROOT, path)
     return os.path.join(ROOT, path + ".mediawiki")
+
+
+# First path segment = known namespace name (then we use ":" in title). Main/other use "/".
+_NAMESPACE_FIRST_SEGMENTS = frozenset(
+    {"Template", "Category", "MediaWiki", "File", "Image", "User", "User_talk", "Help", "Project", "Talk", "Wikipedia"}
+)
+
+
+def local_path_to_title(full_path: str) -> str | None:
+    """Convert a local file path under ROOT to a wiki page title, or None if not a synced file."""
+    try:
+        rel = os.path.relpath(full_path, ROOT)
+    except ValueError:
+        return None
+    if rel.startswith("..") or os.path.isabs(rel):
+        return None
+    parts = rel.split(os.sep)
+    if not parts:
+        return None
+    if rel.endswith(".mediawiki"):
+        title_path = rel[:-10]  # strip .mediawiki
+    elif rel.endswith(".css"):
+        title_path = rel
+    else:
+        return None
+    # First segment namespace? Then "Namespace:Rest"
+    segs = title_path.split(os.sep)
+    if segs[0] in _NAMESPACE_FIRST_SEGMENTS and len(segs) > 1:
+        title = segs[0] + ":" + os.sep.join(segs[1:]).replace(os.sep, "/")
+    else:
+        title = title_path.replace(os.sep, "/")
+    return title
+
+
+def discover_local_pages() -> list[str]:
+    """Walk ROOT for .mediawiki and .css files; return list of corresponding wiki titles."""
+    titles: list[str] = []
+    if not os.path.isdir(ROOT):
+        return titles
+    for dirpath, _dirnames, filenames in os.walk(ROOT, topdown=True):
+        for name in filenames:
+            if name.endswith(".mediawiki") or name.endswith(".css"):
+                full = os.path.join(dirpath, name)
+                t = local_path_to_title(full)
+                if t is not None:
+                    titles.append(t)
+    return sorted(titles)
 
 
 def read_local(path: str) -> str | None:
@@ -359,6 +427,8 @@ Examples:
   wiki_sync page
   wiki_sync forbidden --add "MediaWiki:Common.css"
   wiki_sync forbidden
+  wiki_sync discover
+  wiki_sync discover -n
 """
 
 
@@ -391,6 +461,13 @@ def main() -> None:
     forb_parser.add_argument("--add", metavar="TITLE", help="Add a page to push_forbidden (will never be pushed)")
     forb_parser.add_argument("--remove", metavar="TITLE", help="Remove a page from push_forbidden")
 
+    # --- discover: add local-only pages to target_pages ---
+    discover_parser = subparsers.add_parser(
+        "discover",
+        help="Scan local wiki directory for .mediawiki/.css files and add any new pages to target_pages",
+    )
+    discover_parser.add_argument("-n", "--dry-run", action="store_true", help="Only list what would be added")
+
     args = parser.parse_args()
 
     if args.command == "page":
@@ -409,6 +486,10 @@ def main() -> None:
             cmd_forbidden_remove(args.remove)
         else:
             cmd_forbidden_list()
+        return
+
+    if args.command == "discover":
+        cmd_discover(dry_run=args.dry_run)
         return
 
     # --- sync: need wiki connection ---
